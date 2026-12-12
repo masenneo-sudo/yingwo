@@ -1,0 +1,41 @@
+name: still-portrait
+x-app: &app
+  build: ./server
+  image: still-portrait:local
+  volumes:
+    - ./server:/app
+    - photos:/private
+  environment:
+    DJANGO_SECRET: ${DJANGO_SECRET:?run scripts/start.sh first}
+    DB_PASSWORD: ${DB_PASSWORD:?}
+    DB_HOST: db
+    PHOTO_ROOT: /private
+    OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    AI_MODE: ${AI_MODE:-demo}
+    LOCAL_PREVIEW: "1"
+  depends_on:
+    db:
+      condition: service_healthy
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: still
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U still"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  api:
+    <<: *app
+    command: python manage.py runserver 0.0.0.0:8765 --noreload
+    ports: ["127.0.0.1:8765:8765"]
+  worker:
+    <<: *app
+    command: python manage.py worker
+volumes:
+  database:
+  photos:

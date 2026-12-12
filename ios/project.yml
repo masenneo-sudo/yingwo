@@ -1,0 +1,46 @@
+name: Still
+options:
+  deploymentTarget:
+    iOS: '17.0'
+settings:
+  base:
+    SWIFT_VERSION: '6.0'
+    TARGETED_DEVICE_FAMILY: 1
+    IPHONEOS_DEPLOYMENT_TARGET: '17.0'
+    DEVELOPMENT_LANGUAGE: zh-Hans
+    CURRENT_PROJECT_VERSION: 1
+    MARKETING_VERSION: 0.1.0
+targets:
+  Still:
+    type: application
+    platform: iOS
+    sources: [Still]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: studio.still.portraits.dev
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: 映时
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_NSCameraUsageDescription: 拍摄本人面部与全身照片，建立你的私人形象档案。
+        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: 将你选中的写真保存到系统相册。
+        INFOPLIST_KEY_UIUserInterfaceStyle: Light
+  StillUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [StillUITests]
+    dependencies:
+      - target: Still
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: studio.still.portraits.ui
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Still:
+    build:
+      targets:
+        Still: all
+    test:
+      targets: [StillUITests]

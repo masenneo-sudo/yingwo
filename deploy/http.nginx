@@ -1,0 +1,12 @@
+server {
+    listen 80;
+    listen [::]:80;
+    server_name pic.groux.space;
+    access_log off;
+    location ^~ /.well-known/acme-challenge/ {
+        root /etc/letsencrypt/pic-ingress/www;
+        default_type text/plain;
+        try_files $uri =404;
+    }
+    location / { return 301 https://pic.groux.space$request_uri; }
+}

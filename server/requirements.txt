@@ -1,0 +1,7 @@
+Django>=5.2.12,<5.3
+djangorestframework>=3.16,<3.18
+psycopg[binary]>=3.2,<4
+Pillow>=11.3,<13
+httpx>=0.28,<0.29
+drf-spectacular>=0.29,<0.30
+django-storages[s3]>=1.14,<2

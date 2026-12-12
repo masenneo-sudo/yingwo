@@ -1,0 +1,9 @@
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /app
+COPY requirements.lock .
+RUN pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: -r requirements.lock "gunicorn==25.3.0" "whitenoise==6.12.0" "packaging==26.4" && pip check
+COPY . .
+RUN mkdir -p /private && chown 10001:10001 /private && DJANGO_SECRET=static-build-only python manage.py collectstatic --no-input --verbosity 0
+USER 10001:10001
+CMD ["gunicorn","config.wsgi:application","--bind","0.0.0.0:8000","--workers","1","--threads","3","--timeout","220","--worker-tmp-dir","/tmp"]

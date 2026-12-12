@@ -1,0 +1,69 @@
+name: still-pic
+x-runtime: &runtime
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "5m", max-file: "3" }
+  security_opt: ["no-new-privileges:true"]
+x-app: &app
+  <<: *runtime
+  image: still-pic:${RELEASE:?}
+  env_file: /opt/still-pic/.env
+  environment:
+    DB_HOST: db
+    LOCAL_PREVIEW: "0"
+    ALLOWED_HOSTS: pic.groux.space
+    PHOTO_ROOT: /private
+    STILL_EDGE: "1"
+    GUNICORN_CMD_ARGS: "--no-control-socket"
+    STILL_MANUAL_CODES: ${STILL_MANUAL_CODES:-1}
+  cap_drop: ["ALL"]
+  read_only: true
+  tmpfs: ["/tmp:size=96m,mode=1777"]
+  volumes: ["photos:/private"]
+  depends_on:
+    db: {condition: service_healthy}
+  networks: [private]
+  cpus: 0.45
+  mem_limit: 360m
+  pids_limit: 80
+services:
+  db:
+    <<: *runtime
+    image: postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+    environment:
+      POSTGRES_DB: still
+      POSTGRES_USER: still
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?}
+    command: ["postgres","-c","shared_buffers=48MB","-c","max_connections=24"]
+    networks: [private]
+    volumes: ["database:/var/lib/postgresql/data"]
+    mem_limit: 240m
+    cpus: 0.35
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U still -d still"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  api:
+    <<: *app
+    networks:
+      private: {}
+      ingress:
+        aliases: [still-pic-api]
+    healthcheck:
+      test: ["CMD","python","-c","import httpx; httpx.get('http://127.0.0.1:8000/v1/status',headers={'Host':'pic.groux.space','X-Forwarded-Proto':'https'}).raise_for_status()"]
+      interval: 30s
+      timeout: 6s
+      retries: 3
+  worker:
+    <<: *app
+    command: ["python","manage.py","worker"]
+volumes:
+  database:
+  photos:
+networks:
+  private:
+  ingress:
+    external: true
+    name: still-pic-ingress

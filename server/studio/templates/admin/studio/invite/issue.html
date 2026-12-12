@@ -1,0 +1,12 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<h1>签发 App 登录码</h1>
+<p>仅供已确认身份的受邀用户登录。首次使用还需有效邀请码。不会发送邮件。</p>
+{% if code %}
+<p>已为 {{ email }} 签发一次性登录码，10 分钟内有效。请安全保存，关闭后无法再次查看。</p>
+<h2><code>{{ code }}</code></h2>
+<a href="{% url 'admin:studio_invite_changelist' %}">返回邀请码</a>
+{% else %}
+<form method="post">{% csrf_token %}{{ form.as_p }}<input type="submit" value="生成一次性登录码"></form>
+{% endif %}
+{% endblock %}
