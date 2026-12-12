@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+
 from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -8,6 +9,7 @@ LOCAL = os.getenv("LOCAL_PREVIEW") == "1"
 DEBUG = False
 AI_MODE = os.getenv("AI_MODE", "demo")
 API_KEY = os.getenv("OPENAI_API_KEY", "")
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 if AI_MODE not in ("demo", "openai") or (AI_MODE == "openai" and not API_KEY):
     raise ImproperlyConfigured("AI_MODE must be demo or openai with OPENAI_API_KEY")
 ALLOWED_HOSTS = os.getenv("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
@@ -120,7 +122,7 @@ if os.getenv("STILL_EDGE") == "1":
     CSRF_COOKIE_NAME = "__Host-still-csrf"
     SESSION_COOKIE_AGE = 28800
 
-# Explicitly opt into operator-issued codes for private demo installations without SMTP.
+# Explicitly opt into operator-issued codes for invite-only installations without SMTP.
 MANUAL_CODES = os.getenv("STILL_MANUAL_CODES") == "1"
 if MANUAL_CODES and (LOCAL or EMAIL_HOST or AI_MODE != "demo"):
-    raise ImproperlyConfigured("Manual codes require a dedicated demo deployment without SMTP")
+    raise ImproperlyConfigured("Manual codes require an invite-only deployment with demo as the base mode and no SMTP")

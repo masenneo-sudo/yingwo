@@ -202,7 +202,7 @@ struct Personal: View {
           Text(
             studio.demo
               ? "当前使用固定样片。参考图和本人照仅在设备上预览。创作描述和反馈会保存到服务端。"
-              : "本人照仅用于写真创作。参考图解析后不保留原图。作品默认保留 30 天。已下载到相册的作品需自行删除。"
+              : "经你确认后，\(studio.recipient) 将处理照片。工作室不保存参考图原图。作品默认保留 30 天。已下载到相册的作品需自行删除。"
           )
           .font(.footnote).foregroundStyle(muted)
           Button("删除形象档案", role: .destructive) { remove = "形象档案" }

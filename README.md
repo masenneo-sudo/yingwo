@@ -30,6 +30,10 @@ docker compose exec -T api python scripts/smoke.py
 
 ## 配置真实模型
 
+**Google Gemini**　从后台配置密钥并选择 Nano Banana 3 等模型。保存密钥和启用真实出片是两个独立操作，详见[配置与验证步骤](docs/Gemini.md)。
+
+**OpenAI**　按以下步骤配置服务器基础模式。Google 开关开启时，解析和生图均使用 Google。
+
 仅限已确认服务地区、用户授权、接收方和留存条件的测试。使用前核对账号对候选模型的访问权限、价格和预算。接口由 [provider.py](server/studio/provider.py) 实现，开发版尚未验证付费请求的实际出片效果。
 
 - 在本机私有 `.env` 设置 `AI_MODE=openai` 和 `OPENAI_API_KEY`，保留已有两项密钥。执行 `docker compose up -d --force-recreate api worker`，客户端退出演示再使用邮箱和邀请码登录。恢复演示时改回 `AI_MODE=demo` 并重建这两个容器。
@@ -39,6 +43,6 @@ docker compose exec -T api python scripts/smoke.py
 
 ## 当前范围与下一步
 
-首版使用系统相机、PhotosPicker、Vision 和 Keychain。已保存的本人档案可复用，未提交的编辑草稿只在内存中。上传重试、带倒计时的实时拍摄引导、本地持久化草稿、姿态示意图对照、精确费用统计、管理员多因素认证、隐私审查、签名和 TestFlight 仍待完成。系统相机、照片保存权限与实际效果需真机验证。
+首版使用系统相机、PhotosPicker、Vision 和 Keychain。已保存的本人档案可复用，未提交的编辑草稿只在内存中。上传重试、带倒计时的实时拍摄引导、本地持久化草稿、姿态示意图对照、精确费用统计、管理员多因素认证、隐私审查、发行签名和 TestFlight 仍待完成。系统相机、照片保存权限与实际效果需真机验证。
 
 [产品需求](docs/产品需求.md) · [技术选型与目标架构](docs/技术选型.md) · [出片验证方案](docs/出片验证.md)

@@ -1,7 +1,11 @@
 import uuid
+
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import models
 from django.utils import timezone
+
+from . import gemini
 
 
 class Invite(models.Model):
@@ -32,6 +36,18 @@ class Wallet(models.Model):
 class Pipeline(models.Model):
     name = models.CharField(max_length=64, default="默认写真")
     enabled = models.BooleanField(default=True)
+    use_google = models.BooleanField(
+        "启用 Google Gemini",
+        default=False,
+        help_text="同时切换参考图解析和写真生成。关闭后恢复服务器默认模式。",
+    )
+    google_model = models.CharField(
+        "Google 生图模型",
+        max_length=64,
+        choices=list(gemini.MODELS.items()),
+        default="gemini-nano-banana-3",
+    )
+    google_secret = models.TextField(editable=False, blank=True, default="")
     analyzer = models.CharField(max_length=64, default="gpt-5.4-mini")
     generator = models.CharField(
         max_length=64,
@@ -40,6 +56,14 @@ class Pipeline(models.Model):
     )
     template = models.TextField(default="自然摄影风格。保留真实皮肤质感，光线可信，避免过度磨皮。")
     daily_limit = models.PositiveIntegerField("每日最多出片项（含失败）", default=100)
+
+    @property
+    def mode(self):
+        return "gemini" if self.use_google else settings.AI_MODE
+
+    @property
+    def image_model(self):
+        return self.google_model if self.use_google else self.generator
 
     class Meta:
         verbose_name_plural = "模型与提示词配置"
@@ -71,7 +95,7 @@ class Job(models.Model):
     cancelled = models.BooleanField(default=False)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["owner", "key"], name="one_job_per_key")]
+        constraints = (models.UniqueConstraint(fields=["owner", "key"], name="one_job_per_key"),)
         verbose_name_plural = "创作任务"
 
 
@@ -87,7 +111,7 @@ class Frame(models.Model):
     error = models.CharField(max_length=64, blank=True)
 
     class Meta:
-        ordering = ["number"]
+        ordering = ["number"]  # noqa: RUF012
         verbose_name_plural = "出片明细与反馈"
 
 

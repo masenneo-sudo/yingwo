@@ -4,8 +4,10 @@ attrs==26.1.0
 boto3==1.44.23
 botocore==1.44.23
 certifi==2026.11.20
-Django==5.2.20
+cffi==2.1.1
+cryptography==51.0.1
 django-storages==1.14.6
+Django==5.2.20
 djangorestframework==3.17.2
 drf-spectacular==0.29.0
 h11==0.16.0
@@ -14,11 +16,12 @@ httpx==0.28.1
 idna==3.22
 inflection==0.6.1
 jmespath==1.1.0
-jsonschema==4.26.0
 jsonschema-specifications==2025.9.1
+jsonschema==4.26.0
 pillow==12.3.0
-psycopg==3.3.10
 psycopg-binary==3.3.10
+psycopg==3.3.10
+pycparser==3.12
 python-dateutil==2.9.0.post0
 PyYAML==6.0.4
 referencing==0.37.0

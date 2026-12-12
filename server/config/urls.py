@@ -1,8 +1,9 @@
 from django.conf import settings
 from django.contrib import admin
-from django.urls import include, path
 from django.http import FileResponse
-from django.views.generic import TemplateView
+from django.shortcuts import render
+from django.urls import include, path
+from studio.views import current_mode
 
 
 def editorial(request):
@@ -10,7 +11,7 @@ def editorial(request):
 
 
 urlpatterns = [
-    path("", TemplateView.as_view(template_name="home.html", extra_context={"demo": settings.AI_MODE == "demo"})),
+    path("", lambda request: render(request, "home.html", {"demo": current_mode() == "demo"})),
     path("editorial.png", editorial),
     path("admin/", admin.site.urls),
     path("v1/", include("studio.urls")),

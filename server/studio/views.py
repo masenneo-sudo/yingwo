@@ -3,6 +3,7 @@ import json
 import secrets
 import uuid
 from datetime import timedelta
+
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.models import User
@@ -17,8 +18,19 @@ from rest_framework.authtoken.models import Token
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+
 from . import provider
-from .models import Challenge, Entry, Frame, Invite, Job, Pipeline, Portrait, Receipt, Wallet
+from .models import (
+    Challenge,
+    Entry,
+    Frame,
+    Invite,
+    Job,
+    Pipeline,
+    Portrait,
+    Receipt,
+    Wallet,
+)
 from .services import active_pipeline, cancel_jobs, discard, erase_inputs, ledger
 
 
@@ -39,24 +51,34 @@ def register(email="", credits=10):
     return user
 
 
+def current_mode():
+    pipeline = Pipeline.objects.first()
+    return pipeline.mode if pipeline else settings.AI_MODE
+
+
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def status(request):
+    mode = current_mode()
     return Response(
-        {"mode": settings.AI_MODE, "preview": settings.LOCAL and settings.AI_MODE == "demo", "manual_codes": settings.MANUAL_CODES}
+        {
+            "mode": mode,
+            "preview": settings.LOCAL and mode == "demo",
+            "manual_codes": settings.MANUAL_CODES,
+        }
     )
 
 
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def session(request):
-    if settings.LOCAL and settings.AI_MODE == "demo" and request.data.get("preview") is True:
+    if settings.LOCAL and current_mode() == "demo" and request.data.get("preview") is True:
         with transaction.atomic():
             return login(register())
     email = s.EmailField(max_length=254).run_validation(request.data.get("email")).lower()
     pin = request.data.get("code")
     if settings.MANUAL_CODES and not pin:
-        return Response({"sent":False, "manual":True})
+        return Response({"sent": False, "manual": True})
     with transaction.atomic():
         if pin:
             challenge = Challenge.objects.select_for_update().filter(email=email).first()
@@ -69,7 +91,11 @@ def session(request):
         if not pin:
             require(not challenge.digest or age > timedelta(seconds=60), "请稍后再申请验证码")
             code = f"{secrets.randbelow(1000000):06d}"
-            challenge.digest, challenge.sent, challenge.tries = make_password(code), timezone.now(), 0
+            challenge.digest, challenge.sent, challenge.tries = (
+                make_password(code),
+                timezone.now(),
+                0,
+            )
             challenge.save()
             send_mail(
                 "映时登录", f"验证码 {code}，10 分钟内有效。", settings.DEFAULT_FROM_EMAIL, [email]
@@ -91,7 +117,8 @@ def session(request):
                 .first()
             )
             require(
-                invite and (not invite.expires or invite.expires > timezone.now()), "请输入有效邀请码"
+                invite and (not invite.expires or invite.expires > timezone.now()),
+                "请输入有效邀请码",
             )
             invite.remaining -= 1
             invite.save()
@@ -100,24 +127,29 @@ def session(request):
         return login(user)
 
 
-def consent(request, action):
-    require(
-        settings.AI_MODE == "demo" or bool(request.user.email), "使用真实模型前请退出演示并用邮箱登录"
-    )
-    version = "v1-" + settings.AI_MODE
+def consent(request, action, mode):
+    require(mode == "demo" or bool(request.user.email), "使用真实模型前请退出演示并用邮箱登录")
+    version = "v2-gemini" if mode == "gemini" else "v1-" + mode
     require(request.data.get("consent") == version, "请重新确认照片用途和接收方")
-    Receipt.objects.create(owner=request.user, action=action, version=version, mode=settings.AI_MODE)
+    Receipt.objects.create(owner=request.user, action=action, version=version, mode=mode)
 
 
 @api_view(["POST"])
 def analyze(request):
-    consent(request, "analysis")
-    pipeline = active_pipeline()
     require("photo" in request.FILES, "请选择参考图")
     data = provider.sanitize(request.FILES["photo"])
+    with transaction.atomic():
+        pipeline = Pipeline.objects.select_for_update().filter(enabled=True).first()
+        require(pipeline, "工作室暂时停止接单")
+        if pipeline.mode == "gemini":
+            attempts = Receipt.objects.filter(
+                action="analysis", mode="gemini", created__date=timezone.now().date()
+            ).count()
+            require(attempts < pipeline.daily_limit, "今日参考图解析额度已用完，可手填风格")
+        consent(request, "analysis", pipeline.mode)
     try:
-        return Response(provider.analyze(pipeline.analyzer, data))
-    except Exception:
+        return Response(provider.analyze(pipeline, data))
+    except Exception:  # noqa: BLE001 - Never return upstream errors or private inputs.
         return Response({"detail": "解析暂不可用，请手填或稍后再试"}, status=502)
 
 
@@ -138,7 +170,7 @@ def me(request):
         {
             "credits": wallet.credits,
             "email": user.email,
-            "mode": settings.AI_MODE,
+            "mode": current_mode(),
             "profiles": [
                 {"id": str(p.id), "role": p.role} for p in user.portrait_set.filter(saved=True)
             ],
@@ -159,8 +191,9 @@ def profiles(request):
         request.data.get("role")
     )
     saved = request.data.get("saved") == "true"
-    require(not settings.MANUAL_CODES, "线上样片体验无需上传本人照")
-    consent(request, "save" if saved else "once")
+    mode = active_pipeline().mode
+    require(not settings.MANUAL_CODES or mode == "gemini", "线上样片体验无需上传本人照")
+    consent(request, "save" if saved else "once", mode)
     require("photo" in request.FILES, "请补充本人照")
     data = provider.sanitize(request.FILES["photo"])
     existing = user.portrait_set.filter(role=role, saved=saved)
@@ -219,9 +252,9 @@ def generations(request):
         if previous:
             require(previous.fingerprint == digest, "重复提交的内容不一致")
             return Response(render_job(previous))
-        consent(request, "generation")
         pipeline = Pipeline.objects.select_for_update().get(pk=active_pipeline().pk)
         require(pipeline.enabled, "模型已暂停")
+        consent(request, "generation", pipeline.mode)
         require(
             Frame.objects.filter(job__created__date=timezone.now().date()).count() + 2
             <= pipeline.daily_limit,
@@ -230,16 +263,18 @@ def generations(request):
         photos = list(user.portrait_set.filter(id__in=value["profiles"]))
         roles = {p.role for p in photos}
         require(len(photos) == len(roles) == len(value["profiles"]), "请重新选择本人照片")
-        require(all(p.saved or not p.job_set.exists() for p in photos), "单次照片已使用，请重新上传")
-        if settings.AI_MODE != "demo" or photos:
+        require(
+            all(p.saved or not p.job_set.exists() for p in photos), "单次照片已使用，请重新上传"
+        )
+        if pipeline.mode != "demo" or photos:
             require("face" in roles, "请补充正脸照")
             require(value["crop"] == "half" or "body" in roles, "全身写真需要本人全身照")
         job = Job.objects.create(
             owner=user,
             key=value["key"],
             fingerprint=digest,
-            mode=settings.AI_MODE,
-            generator=pipeline.generator,
+            mode=pipeline.mode,
+            generator=pipeline.image_model,
             template=pipeline.template,
             parameters={k: value[k] for k in ("crop", "style", "edit")},
         )

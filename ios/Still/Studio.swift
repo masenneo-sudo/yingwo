@@ -105,7 +105,14 @@ final class Studio {
   private var pendingRequest: [String: Any]?
   var canResume: Bool { pendingRequest != nil }
   var demo: Bool { account?.mode == "demo" }
-  var consent: String { "v1-" + (account?.mode ?? "") }
+  var google: Bool { account?.mode == "gemini" }
+  var recipient: String { google ? "Google Gemini" : "OpenAI" }
+  var disclosure: String {
+    google
+      ? "Google 可能为安全审核暂存请求与结果。"
+      : "服务商安全日志一般留存至 30 天，特殊情况可能更久。"
+  }
+  var consent: String { google ? "v2-gemini" : "v1-" + (account?.mode ?? "") }
   var activeStyle: [String: String] {
     style.filter {
       selected.contains($0.key) && !$0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -231,7 +238,8 @@ final class Studio {
     tab = 0
     creating = true
   }
-  func analyze() async throws {
+  func analyze(approved: String) async throws {
+    guard approved == consent else { throw ServiceError("服务商已变更，请重新确认") }
     guard let reference else { return }
     if demo {
       style = [
@@ -239,14 +247,18 @@ final class Studio {
         "framing": "平视半身，竖幅居中",
       ]
     } else {
-      style = try await json("analyses", "POST", ["consent": consent], photo: reference)
+      style = try await json("analyses", "POST", ["consent": approved], photo: reference)
     }
     selected = Set(style.keys)
   }
   var roles: Set<String> {
     Set(account?.profiles.map(\.role) ?? []).union(photos.keys)
   }
-  func submit() async throws {
+  func submit(approved: String) async throws {
+    guard approved == consent, pendingRequest == nil || pendingRequest?["consent"] as? String == approved else {
+      pendingRequest = nil
+      throw ServiceError("服务商已变更，请重新确认")
+    }
     guard demo || roles.contains("face") else { throw ServiceError("请先在「我的形象」补充正脸照") }
     guard demo && roles.isEmpty || !full || roles.contains("body") else {
       throw ServiceError("请补充正面全身照，或切换为半身写真")
@@ -254,16 +266,19 @@ final class Studio {
     if pendingRequest == nil {
       var ids = Dictionary(uniqueKeysWithValues: (account?.profiles ?? []).map { ($0.role, $0.id) })
       if !demo {
-        for (role, image) in photos {
+        let priorities = ["face", "body", "left", "right", "side"]
+        let selectedRoles = Set(priorities.filter { roles.contains($0) }.prefix(google ? 4 : 5))
+        ids = ids.filter { selectedRoles.contains($0.key) }
+        for (role, image) in photos where selectedRoles.contains(role) {
           let uploaded: Portrait = try await json(
             "profiles", "POST",
-            ["consent": consent, "role": role, "saved": remember ? "true" : "false"], photo: image)
+            ["consent": approved, "role": role, "saved": remember ? "true" : "false"], photo: image)
           ids[role] = uploaded.id
         }
       }
       pendingRequest = [
-        "key": UUID().uuidString, "profiles": demo ? [] : Array(ids.values).sorted(),
-        "style": activeStyle, "crop": full ? "full" : "half", "edit": edit, "consent": consent,
+        "key": UUID().uuidString, "profiles": approved == "v1-demo" ? [] : Array(ids.values).sorted(),
+        "style": activeStyle, "crop": full ? "full" : "half", "edit": edit, "consent": approved,
       ]
     }
     do {
