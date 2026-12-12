@@ -127,11 +127,18 @@ def session(request):
         return login(user)
 
 
-def consent(request, action, mode):
+def consent(request, action, pipeline):
+    mode = pipeline.mode
     require(mode == "demo" or bool(request.user.email), "使用真实模型前请退出演示并用邮箱登录")
-    version = "v2-gemini" if mode == "gemini" else "v1-" + mode
+    version = pipeline.consent_version
     require(request.data.get("consent") == version, "请重新确认照片用途和接收方")
-    Receipt.objects.create(owner=request.user, action=action, version=version, mode=mode)
+    Receipt.objects.create(
+        owner=request.user,
+        action=action,
+        version=version,
+        mode=mode,
+        recipient=pipeline.relay.recipient if pipeline.relay_id else mode,
+    )
 
 
 @api_view(["POST"])
@@ -141,12 +148,14 @@ def analyze(request):
     with transaction.atomic():
         pipeline = Pipeline.objects.select_for_update().filter(enabled=True).first()
         require(pipeline, "工作室暂时停止接单")
-        if pipeline.mode == "gemini":
+        if pipeline.relay_id:
+            require(pipeline.relay.analyzer, "当前中转站未设置解析模型，请手填风格")
+        if pipeline.mode in ("gemini", "relay"):
             attempts = Receipt.objects.filter(
-                action="analysis", mode="gemini", created__date=timezone.now().date()
+                action="analysis", mode__in=("gemini", "relay"), created__date=timezone.now().date()
             ).count()
             require(attempts < pipeline.daily_limit, "今日参考图解析额度已用完，可手填风格")
-        consent(request, "analysis", pipeline.mode)
+        consent(request, "analysis", pipeline)
     try:
         return Response(provider.analyze(pipeline, data))
     except Exception:  # noqa: BLE001 - Never return upstream errors or private inputs.
@@ -166,11 +175,22 @@ def me(request):
             user.delete()
         return Response({"ok": True})
     wallet = Wallet.objects.get(user=user)
+    pipeline = Pipeline.objects.select_related("relay").first()
+    site = pipeline.relay if pipeline else None
     return Response(
         {
             "credits": wallet.credits,
             "email": user.email,
-            "mode": current_mode(),
+            "mode": pipeline.mode if pipeline else settings.AI_MODE,
+            "relay": {
+                "recipient": site.recipient,
+                "version": site.consent_version,
+                "model": site.generator,
+                "canAnalyze": bool(site.analyzer),
+                "maxImages": 4 if site.protocol == "gemini" else 5,
+            }
+            if site
+            else None,
             "profiles": [
                 {"id": str(p.id), "role": p.role} for p in user.portrait_set.filter(saved=True)
             ],
@@ -191,9 +211,12 @@ def profiles(request):
         request.data.get("role")
     )
     saved = request.data.get("saved") == "true"
-    mode = active_pipeline().mode
-    require(not settings.MANUAL_CODES or mode == "gemini", "线上样片体验无需上传本人照")
-    consent(request, "save" if saved else "once", mode)
+    pipeline = active_pipeline()
+    require(
+        not settings.MANUAL_CODES or pipeline.mode in ("gemini", "relay"),
+        "线上样片体验无需上传本人照",
+    )
+    consent(request, "save" if saved else "once", pipeline)
     require("photo" in request.FILES, "请补充本人照")
     data = provider.sanitize(request.FILES["photo"])
     existing = user.portrait_set.filter(role=role, saved=saved)
@@ -254,7 +277,7 @@ def generations(request):
             return Response(render_job(previous))
         pipeline = Pipeline.objects.select_for_update().get(pk=active_pipeline().pk)
         require(pipeline.enabled, "模型已暂停")
-        consent(request, "generation", pipeline.mode)
+        consent(request, "generation", pipeline)
         require(
             Frame.objects.filter(job__created__date=timezone.now().date()).count() + 2
             <= pipeline.daily_limit,
@@ -269,6 +292,9 @@ def generations(request):
         if pipeline.mode != "demo" or photos:
             require("face" in roles, "请补充正脸照")
             require(value["crop"] == "half" or "body" in roles, "全身写真需要本人全身照")
+        parameters = {k: value[k] for k in ("crop", "style", "edit")}
+        if pipeline.relay_id:
+            parameters.update(route=pipeline.consent_version, recipient=pipeline.relay.recipient)
         job = Job.objects.create(
             owner=user,
             key=value["key"],
@@ -276,7 +302,7 @@ def generations(request):
             mode=pipeline.mode,
             generator=pipeline.image_model,
             template=pipeline.template,
-            parameters={k: value[k] for k in ("crop", "style", "edit")},
+            parameters=parameters,
         )
         job.inputs.set(photos)
         ledger(user, -2, "预占两张", job.id)

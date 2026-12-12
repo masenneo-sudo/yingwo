@@ -1,4 +1,7 @@
+import hashlib
+import json
 import uuid
+from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.contrib.auth.models import User
@@ -33,7 +36,86 @@ class Wallet(models.Model):
         verbose_name_plural = "用户额度"
 
 
+class Relay(models.Model):
+    name = models.CharField(
+        "中转站名称", max_length=64, help_text="使用真实服务商名称，用户授权时会显示名称和域名。"
+    )
+    protocol = models.CharField(
+        "接口格式",
+        max_length=12,
+        choices=[("openai", "OpenAI 兼容 · 图片编辑"), ("gemini", "Gemini 兼容 · generateContent")],
+        default="openai",
+    )
+    base_url = models.URLField(
+        "Base URL",
+        max_length=255,
+        help_text="例如 https://api.example.com/v1 或 https://api.example.com/v1beta。填写完整接口前缀，勿含密钥。",
+    )
+    generator = models.CharField(
+        "生图模型 ID", max_length=80, help_text="按中转站文档填写，Gemini 请省略 models/。"
+    )
+    analyzer = models.CharField(
+        "参考图解析模型 ID",
+        max_length=80,
+        blank=True,
+        help_text="可留空，用户手填风格。启用时使用本站的 chat/completions 或 generateContent。",
+    )
+    secret = models.TextField(editable=False)
+    bearer = models.BooleanField(
+        "Gemini 使用 Bearer 认证",
+        default=False,
+        help_text="Gemini 默认使用 x-goog-api-key。OpenAI 始终使用 Bearer。",
+    )
+    repeat_image = models.BooleanField(
+        "多图重复使用 image 字段",
+        default=False,
+        help_text="OpenAI 多图默认使用 image[]，单图使用 image。",
+    )
+    size = models.CharField(
+        "OpenAI 输出尺寸",
+        max_length=12,
+        choices=[(s, s) for s in ("1024x1536", "1024x1024", "960x1280", "auto")],
+        blank=True,
+        help_text="留空使用中转站默认值。Gemini 固定请求 3∶4、1K。",
+    )
+
+    class Meta:
+        verbose_name = verbose_name_plural = "第三方生图中转站"
+
+    @property
+    def recipient(self):
+        return f"{self.name}（{urlsplit(self.base_url).hostname}）"
+
+    @property
+    def consent_version(self):
+        snapshot = [
+            self.pk,
+            self.name,
+            self.protocol,
+            self.base_url,
+            self.generator,
+            self.analyzer,
+            self.secret,
+            self.bearer,
+            self.repeat_image,
+            self.size,
+        ]
+        digest = hashlib.sha256(json.dumps(snapshot).encode()).hexdigest()
+        return "r1-" + digest[:29]
+
+    def __str__(self):
+        return f"{self.recipient} · {self.generator}"
+
+
 class Pipeline(models.Model):
+    relay = models.ForeignKey(
+        Relay,
+        verbose_name="第三方生图中转站",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        help_text="留空使用原有官方或演示配置。选择中转站时请关闭下方的 Google 官方开关。",
+    )
     name = models.CharField(max_length=64, default="默认写真")
     enabled = models.BooleanField(default=True)
     use_google = models.BooleanField(
@@ -59,11 +141,21 @@ class Pipeline(models.Model):
 
     @property
     def mode(self):
+        if self.relay_id:
+            return "relay"
         return "gemini" if self.use_google else settings.AI_MODE
 
     @property
     def image_model(self):
+        if self.relay_id:
+            return self.relay.generator
         return self.google_model if self.use_google else self.generator
+
+    @property
+    def consent_version(self):
+        if self.relay_id:
+            return self.relay.consent_version
+        return "v2-gemini" if self.use_google else "v1-" + self.mode
 
     class Meta:
         verbose_name_plural = "模型与提示词配置"
@@ -127,6 +219,7 @@ class Entry(models.Model):
 
 
 class Receipt(models.Model):
+    recipient = models.CharField(max_length=340, blank=True, null=True)
     owner = models.ForeignKey(User, on_delete=models.CASCADE)
     action = models.CharField(max_length=24)
     mode = models.CharField(max_length=16)

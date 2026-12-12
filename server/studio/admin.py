@@ -16,8 +16,8 @@ from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.debug import sensitive_post_parameters
 
-from . import gemini
-from .models import Challenge, Entry, Frame, Invite, Job, Pipeline, Wallet
+from . import gemini, relay
+from .models import Challenge, Entry, Frame, Invite, Job, Pipeline, Relay, Wallet
 
 admin.site.site_header = "映时  ·  STILL"
 admin.site.site_title = "映时管理"
@@ -62,6 +62,128 @@ class InviteAdmin(admin.ModelAdmin):
     list_display = ("code", "remaining", "credits", "expires")
 
 
+class RelayForm(forms.ModelForm):
+    api_key = forms.CharField(
+        label="中转站专用 API Key",
+        required=False,
+        max_length=512,
+        widget=forms.PasswordInput(attrs={"autocomplete": "new-password", "size": 46}),
+        help_text="仅使用该站签发的密钥。加密保存，编辑时留空保留。更换地址必须重新填写。",
+    )
+    test_connection = forms.BooleanField(
+        label="保存时查询模型列表",
+        required=False,
+        help_text="向该域名发送本站密钥并查询 GET /models，不上传照片。仅支持生图的站点可不勾选。",
+    )
+
+    class Meta:
+        model = Relay
+        fields = "__all__"
+
+    def clean(self):
+        values = super().clean()
+        site = self.instance
+        if site.pk and site.pipeline_set.exists() and set(self.changed_data) - {"test_connection"}:
+            raise forms.ValidationError(
+                "该站正在使用。请先在模型配置中取消选择，或新建另一条配置后切换。"
+            )
+        for field in ("generator", "analyzer"):
+            model = values.get(field)
+            if model and (
+                not relay.MODEL.fullmatch(model)
+                or (values.get("protocol") == "gemini" and model.startswith("models/"))
+            ):
+                self.add_error(field, "请填写有效的模型 ID，Gemini 请去掉 models/。")
+        if self.errors:
+            return values
+        try:
+            base = values["base_url"] = relay.normalize(values["base_url"], values["protocol"])
+        except ValueError:
+            self.add_error(
+                "base_url",
+                "请填写公网 HTTPS 接口前缀，例如 https://api.example.com/v1，不含具体方法、参数或密钥。",
+            )
+            return values
+        key = values.get("api_key")
+        if key:
+            if not key.isascii() or not key.isprintable() or " " in key:
+                self.add_error("api_key", "密钥格式无效。")
+                return values
+            site.secret = relay.cipher(base).encrypt(key.encode()).decode()
+        elif not site.secret or site.base_url != base:
+            self.add_error("api_key", "请为该地址填写对应的中转站密钥。")
+            return values
+        self.listed = None
+        if values.get("test_connection"):
+            candidate = Relay(
+                **{f: values[f] for f in ("base_url", "protocol", "generator", "bearer")},
+                secret=site.secret,
+            )
+            try:
+                self.listed = relay.check(candidate)
+            except httpx.HTTPStatusError as exc:
+                self.add_error(
+                    "test_connection",
+                    f"模型查询返回 HTTP {exc.response.status_code}。请核对地址、密钥和接口权限。",
+                )
+            except (InvalidToken, ValueError, httpx.RequestError, TypeError):
+                self.add_error(
+                    "test_connection", "无法读取模型列表。请核对公网 HTTPS 地址、网络和返回格式。"
+                )
+        return values
+
+
+@admin.register(Relay)
+class RelayAdmin(admin.ModelAdmin):
+    form = RelayForm
+    list_display = ("name", "protocol", "base_url", "generator", "analyzer", "in_use")
+    list_filter = ("protocol",)
+    fieldsets = (
+        (
+            "服务与模型",
+            {
+                "description": "可为同一站点保存多组模型。保存后到「模型与提示词配置」选择一组启用。",
+                "fields": ("name", "protocol", "base_url", "generator", "analyzer"),
+            },
+        ),
+        ("认证与验证", {"fields": ("api_key", "bearer", "test_connection")}),
+        ("OpenAI 图片编辑选项", {"classes": ("collapse",), "fields": ("repeat_image", "size")}),
+    )
+
+    @admin.display(boolean=True, description="已选用")
+    def in_use(self, obj):
+        return obj.pipeline_set.exists()
+
+    def has_module_permission(self, request):
+        return request.user.is_superuser
+
+    def has_change_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    has_view_permission = has_change_permission
+
+    def has_add_permission(self, request):
+        return request.user.is_superuser
+
+    def has_delete_permission(self, request, obj=None):
+        return request.user.is_superuser and (not obj or not obj.pipeline_set.exists())
+
+    @method_decorator(sensitive_post_parameters("api_key"))
+    def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
+        return super().changeform_view(request, object_id, form_url, extra_context)
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if form.listed is not None:
+            self.message_user(
+                request,
+                "已查询到该生图模型，尚未验证出图。"
+                if form.listed
+                else "已连接，但列表中未找到所填模型，请核对模型 ID 和权限。",
+                messages.SUCCESS if form.listed else messages.WARNING,
+            )
+
+
 class PipelineForm(forms.ModelForm):
     google_key = forms.CharField(
         label="Gemini API Key",
@@ -102,6 +224,13 @@ class PipelineForm(forms.ModelForm):
         key = values.get("google_key")
         active = values.get("use_google")
         model = values.get("google_model")
+        site = values.get("relay")
+        if site and active:
+            self.add_error("use_google", "请关闭 Google 官方开关，或将第三方中转站留空。")
+        if site and self.instance.relay_id != site.pk and not values.get("confirm_live"):
+            self.add_error(
+                "confirm_live", "请核对中转站身份、照片留存规则和费用，确认开启真实调用。"
+            )
         switching = active and not self.instance.use_google
         if switching and not values.get("confirm_live"):
             self.add_error("confirm_live", "请先确认付费项目和用户授权条件。")
@@ -142,10 +271,25 @@ class PipelineForm(forms.ModelForm):
 @admin.register(Pipeline)
 class PipelineAdmin(admin.ModelAdmin):
     form = PipelineForm
-    list_display = ("name", "enabled", "mode_label", "model_label", "key_status", "daily_limit")
+    list_display = (
+        "name",
+        "enabled",
+        "mode_label",
+        "relay",
+        "model_label",
+        "key_status",
+        "daily_limit",
+    )
     readonly_fields = ("mode_label", "key_status")
     fieldsets = (
         (None, {"fields": ("name", "enabled", "mode_label", "daily_limit", "template")}),
+        (
+            "生图渠道",
+            {
+                "description": "第三方渠道会接收用户授权的本人照和描述。使用前请核对中转站隐私政策、上游服务商、价格与多图编辑能力。可点击下方加号新建配置。",
+                "fields": ("relay", "use_google", "confirm_live"),
+            },
+        ),
         (
             "Google Gemini",
             {
@@ -155,8 +299,6 @@ class PipelineAdmin(admin.ModelAdmin):
                     "key_status",
                     "google_key",
                     "check_google",
-                    "use_google",
-                    "confirm_live",
                     "remove_key",
                 ),
             },
@@ -166,7 +308,12 @@ class PipelineAdmin(admin.ModelAdmin):
 
     @admin.display(description="运行模式")
     def mode_label(self, obj):
-        return {"demo": "演示样片", "openai": "OpenAI", "gemini": "Google Gemini"}[obj.mode]
+        return {
+            "demo": "演示样片",
+            "openai": "OpenAI",
+            "gemini": "Google Gemini",
+            "relay": "第三方中转站",
+        }[obj.mode]
 
     @admin.display(description="当前生图模型")
     def model_label(self, obj):
@@ -212,7 +359,20 @@ class ReadOnly(admin.ModelAdmin):
 
 @admin.register(Job)
 class Jobs(ReadOnly):
-    list_display = fields = ("id", "owner", "mode", "generator", "created", "cancelled")
+    list_display = fields = (
+        "id",
+        "owner",
+        "mode",
+        "recipient",
+        "generator",
+        "created",
+        "cancelled",
+    )
+
+    @admin.display(description="接收方")
+    def recipient(self, obj):
+        return obj.parameters.get("recipient", obj.mode)
+
     list_filter = ("mode", "generator", "created")
     search_fields = ("id", "owner__username")
 

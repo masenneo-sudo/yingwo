@@ -30,6 +30,8 @@ docker compose exec -T api python scripts/smoke.py
 
 ## 配置真实模型
 
+**第三方中转站**　支持 OpenAI 图片编辑与 Gemini generateContent 两种格式。先[保存中转站配置](https://pic.groux.space/admin/studio/relay/)，再从模型配置中切换。详见[接口要求和操作说明](docs/第三方中转站.md)。
+
 **Google Gemini**　从后台配置密钥并选择 Nano Banana 3 等模型。保存密钥和启用真实出片是两个独立操作，详见[配置与验证步骤](docs/Gemini.md)。
 
 **OpenAI**　按以下步骤配置服务器基础模式。Google 开关开启时，解析和生图均使用 Google。

@@ -21,6 +21,9 @@ struct Editor: View {
               Text(studio.sample ? "书店的午后" : "我的参考图").font(.title3.bold())
               if studio.sample {
                 Text("选择想借鉴的部分，点文字可修改。").font(.subheadline).foregroundStyle(muted)
+              } else if studio.relay?.canAnalyze == false {
+                Text("当前中转站仅提供生图。请手填风格，参考图留在本机。")
+                  .font(.footnote).foregroundStyle(muted)
               } else {
                 Text(studio.demo ? "演示模式只返回示例标签，可手动修改。" : "可手填，或让 AI 识别照片细节。").font(.footnote)
                   .foregroundStyle(muted)
@@ -79,8 +82,17 @@ struct Editor: View {
         TextField("还有什么想改的？例如换成雨后的街道", text: $model.edit, axis: .vertical)
           .lineLimit(2...5).font(.subheadline).padding().background(
             .white, in: RoundedRectangle(cornerRadius: 18))
-        if studio.google {
-          Text("Google Gemini 最多使用 4 张本人照，依次选用正脸、正面全身、左脸、右脸和侧面全身。未选中的新照片不会上传。")
+        if let relay = studio.relay {
+          VStack(alignment: .leading, spacing: 5) {
+            Label("第三方中转站", systemImage: "network").font(.subheadline.bold())
+            Text(relay.recipient).font(.footnote)
+            Text("生图模型 · " + relay.model).font(.footnote).foregroundStyle(muted)
+          }
+          .frame(maxWidth: .infinity, alignment: .leading).padding(14)
+          .background(.white, in: RoundedRectangle(cornerRadius: 16))
+        }
+        if studio.maxImages == 4 {
+          Text("当前模型最多使用 4 张本人照，依次选用正脸、正面全身、左脸、右脸和侧面全身。未选中的新照片不会上传。")
             .font(.footnote).foregroundStyle(muted)
         }
         Text(studio.demo ? "演示模式仅返回两张固定样片，不会用本人照生图。" : "每组预占 2 张，失败自动退回。作品默认保留 30 天。").font(

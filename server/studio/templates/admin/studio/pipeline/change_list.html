@@ -1,0 +1,8 @@
+{% extends "admin/change_list.html" %}
+{% block object-tools-items %}
+{% if request.user.is_superuser %}
+<li><a href="{% url 'admin:studio_relay_changelist' %}">管理中转站</a></li>
+<li><a href="{% url 'admin:studio_relay_add' %}" class="addlink">新增中转站</a></li>
+{% endif %}
+{{ block.super }}
+{% endblock %}

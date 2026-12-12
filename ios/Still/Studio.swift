@@ -1,7 +1,14 @@
 import Security
 import SwiftUI
 
+struct RelayInfo: Decodable {
+  let recipient, version, model: String
+  let canAnalyze: Bool
+  let maxImages: Int
+}
+
 struct Account: Decodable {
+  var relay: RelayInfo?
   var credits: Int
   var email: String
   var mode: String
@@ -106,13 +113,22 @@ final class Studio {
   var canResume: Bool { pendingRequest != nil }
   var demo: Bool { account?.mode == "demo" }
   var google: Bool { account?.mode == "gemini" }
-  var recipient: String { google ? "Google Gemini" : "OpenAI" }
+  var relay: RelayInfo? { account?.relay }
+  var maxImages: Int { relay?.maxImages ?? (google ? 4 : 5) }
+  var recipient: String {
+    if let relay { return "第三方中转站 " + relay.recipient }
+    return google ? "Google Gemini" : "OpenAI"
+  }
   var disclosure: String {
-    google
+    if relay != nil { return "中转站可能转交上游模型服务商处理，留存规则由各服务商决定。" }
+    return google
       ? "Google 可能为安全审核暂存请求与结果。"
       : "服务商安全日志一般留存至 30 天，特殊情况可能更久。"
   }
-  var consent: String { google ? "v2-gemini" : "v1-" + (account?.mode ?? "") }
+  var consent: String {
+    if let relay { return relay.version }
+    return google ? "v2-gemini" : "v1-" + (account?.mode ?? "")
+  }
   var activeStyle: [String: String] {
     style.filter {
       selected.contains($0.key) && !$0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -203,6 +219,9 @@ final class Studio {
     let user: Account = try await json("me")
     let history: [Shoot] = try await json("generations")
     guard current == token else { return }
+    guard (user.mode == "relay") == (user.relay != nil) else {
+      throw ServiceError("中转站信息缺失，请稍后重试")
+    }
     account = user
     shoots = history
   }
@@ -267,7 +286,7 @@ final class Studio {
       var ids = Dictionary(uniqueKeysWithValues: (account?.profiles ?? []).map { ($0.role, $0.id) })
       if !demo {
         let priorities = ["face", "body", "left", "right", "side"]
-        let selectedRoles = Set(priorities.filter { roles.contains($0) }.prefix(google ? 4 : 5))
+        let selectedRoles = Set(priorities.filter { roles.contains($0) }.prefix(maxImages))
         ids = ids.filter { selectedRoles.contains($0.key) }
         for (role, image) in photos where selectedRoles.contains(role) {
           let uploaded: Portrait = try await json(

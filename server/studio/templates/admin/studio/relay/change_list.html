@@ -1,0 +1,9 @@
+{% extends "admin/change_list.html" %}
+{% block object-tools-items %}
+<li><a href="{% url 'admin:studio_pipeline_changelist' %}">切换生图渠道</a></li>
+{{ block.super }}
+{% endblock %}
+{% block content_title %}
+{{ block.super }}
+<p>每条配置对应一个站点和生图模型。保存后在「模型与提示词配置」里选用，才会接收照片。请仅使用可信服务商签发的专用密钥。</p>
+{% endblock %}
