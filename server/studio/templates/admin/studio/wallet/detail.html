@@ -1,0 +1,14 @@
+{% extends 'admin/base_site.html' %}
+{% block content %}
+<div class="intro"><a href="{% url 'admin:studio_wallet_changelist' %}">← 所有用户</a>
+{% if manual and wallet.user.email %}<a href="{% url 'admin:still_code' %}?member={{ wallet.user_id }}">为此用户签发登录码 ↗</a>{% endif %}</div>
+<section class="overview">
+<div><small>内测用户</small><strong>{{ member }}</strong>{% if wallet.user.is_active %}已启用{% else %}已停用{% endif %}</div>
+<div><small>可用额度</small><strong>{{ wallet.credits }} 张</strong>{% if perms.studio.view_job %}<a href="{% url 'admin:studio_job_changelist' %}?owner__id__exact={{ wallet.user_id }}">查看创作任务 ↗</a>{% endif %}</div>
+{% if can_grant %}<form action="{% url 'admin:studio_wallet_changelist' %}" method="post">{% csrf_token %}<input type="hidden" name="action" value="grant"><input type="hidden" name="_selected_action" value="{{ wallet.pk }}"><button class="button primary">补发额度</button></form>{% endif %}
+</section>
+{% if entries != None %}
+<h2>最近的额度变动</h2>
+<div class="sheet">{% for item in entries %}<div class="row"><time>{{ item.created|date:"Y-m-d H:i" }} UTC</time><span>{{ item.reason|truncatechars:36 }}</span><b>{% if item.delta > 0 %}+{% endif %}{{ item.delta }} 张</b></div>{% empty %}暂无记录{% endfor %}</div>
+{% endif %}
+{% endblock %}

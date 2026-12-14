@@ -1,0 +1,39 @@
+{% extends "admin/base.html" %}{% load static workspace %}
+{% block title %}{% workspace_title title opts cl %} · 映时工作室{% endblock %}
+{% block dark-mode-vars %}{% endblock %}
+{% block responsive %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'still/workspace.css' %}?v=5">
+<script defer src="{% static 'still/workspace.js' %}?v=5"></script>
+{% endblock %}
+{% block branding %}<div id="site-name"><a href="{% url 'admin:index' %}"><svg width="25" height="25" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.55"><circle cx="12" cy="12" r="10"/><path d="m6.5 3.6 5.6 9.7m-3.8 3.1 5.7-10m-3.7 2h11M7 20.6l5.4-9.3M2.5 14h11M17 20.5l-6-10.4"/></svg>映时 <small>STILL</small></a></div>{% endblock %}
+{% block welcome-msg %}<strong>{{ user.get_username }}</strong>{% endblock %}
+{% block userlinks %}
+{% if user.has_usable_password %}<a href="{% url 'admin:password_change' %}">修改密码</a>{% endif %}
+<form id="logout-form" method="post" action="{% url 'admin:logout' %}">{% csrf_token %}<button type="submit">退出</button></form>
+{% endblock %}
+{% block nav-sidebar %}
+{% if has_permission %}
+<nav class="rail" aria-label="工作室导航">
+<a href="{% url 'admin:index' %}">工作室概览</a>
+{% if perms.studio.view_job or perms.studio.view_frame %}<span>创作管理</span>{% endif %}
+{% if perms.studio.view_job %}<a href="{% url 'admin:studio_job_changelist' %}">创作任务</a>{% endif %}
+{% if perms.studio.view_frame %}<a href="{% url 'admin:studio_frame_changelist' %}">出片与反馈</a>{% endif %}
+{% if perms.studio.view_wallet or perms.studio.view_entry or perms.studio.view_invite %}<span>内测管理</span>{% endif %}
+{% if perms.studio.view_wallet %}<a href="{% url 'admin:studio_wallet_changelist' %}">用户与额度</a>{% endif %}
+{% if perms.studio.view_invite %}<a href="{% url 'admin:studio_invite_changelist' %}">邀请与登录码</a>{% endif %}
+{% if perms.studio.view_entry %}<a href="{% url 'admin:studio_entry_changelist' %}">额度流水</a>{% endif %}
+{% if perms.studio.view_pipeline or user.is_superuser %}<span>模型管理</span>
+<a href="{% url 'admin:studio_pipeline_changelist' %}">生图渠道</a>{% endif %}
+{% if user.is_superuser %}<a href="{% url 'admin:studio_relay_changelist' %}">第三方中转站</a>{% endif %}
+{% if perms.auth.view_user or perms.auth.view_group or user.is_superuser %}<span>系统设置</span>{% endif %}
+{% if perms.auth.view_user %}<a href="{% url 'admin:auth_user_changelist' %}">账号管理</a>{% endif %}
+{% if perms.auth.view_group %}<a href="{% url 'admin:auth_group_changelist' %}">权限组</a>{% endif %}
+{% if user.is_superuser %}<a href="{% url 'admin:authtoken_tokenproxy_changelist' %}">登录凭据</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}
+{% block content_title %}
+{% if title %}<h1>{% workspace_title title opts cl %}</h1>{% endif %}
+{% endblock %}
+{% block content_subtitle %}{% endblock %}

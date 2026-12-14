@@ -1,0 +1,11 @@
+{% extends "admin/change_form.html" %}
+{% block form_top %}
+{% with live=adminform.form.live %}<div class="route" data-base="{{ base_mode }}" data-current="{{ live.mode|default:base_mode }}" data-relay="{{ live.relay_id|default:'' }}" data-google="{{ live.google_model }}" data-generator="{{ live.generator }}">
+<b>当前生效　{% if live.mode == 'relay' %}{{ live.relay }}{% elif live.mode == 'gemini' %}Google · {{ live.google_model }}{% elif live.mode == 'openai' %}OpenAI · {{ live.generator }}{% else %}演示样片{% endif %}</b>
+<p id="change-preview" aria-live="polite">更改只在保存后生效。</p></div>{% endwith %}
+{% endblock %}
+{% block submit_buttons_bottom %}
+{% if has_change_permission or has_add_permission %}
+<div class="submit-row"><input class="default" name="_save" type="submit" value="保存配置"><button type="submit" name="_prepare" hidden id="prepare">仅保存 Google 配置</button></div>
+{% endif %}
+{% endblock %}

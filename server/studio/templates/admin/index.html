@@ -1,0 +1,31 @@
+{% extends 'admin/base_site.html' %}{% load workspace %}
+{% block nav-breadcrumbs %}{% endblock %}
+{% block content_title %}{% endblock %}
+{% block content %}
+{% if app_label %}<h1>{{ title }}</h1>{% include 'admin/app_list.html' with app_list=app_list show_changelinks=True %}
+{% else %}
+{% workspace user as ws %}
+<div class="intro"><div><span class="kicker">STILL　/　STUDIO</span><h1>工作室概览</h1></div>
+{% if ws.manual %}<a class="button primary" href="{% url 'admin:still_code' %}">签发登录码</a>{% endif %}</div>
+{% if ws.pipeline %}
+<section class="overview">
+<div><small>当前渠道 · {% if ws.pipeline.enabled %}接单中{% else %}已暂停{% endif %}</small>
+<strong>{{ ws.route }}</strong>
+<a href="{% url 'admin:studio_pipeline_change' ws.pipeline.pk %}">{{ ws.model }}　↗</a></div>
+{% if ws.today != None %}
+<div><small>今日出片项 · 含失败</small><strong>{{ ws.today }} <span>/ {{ ws.pipeline.daily_limit }}</span></strong><small>每日 00:00 UTC 重置</small></div>
+<div><small>待核实</small><strong>{{ ws.check }}</strong><a href="{% url 'admin:studio_job_changelist' %}?result=checking">查看任务　↗</a></div>
+{% endif %}
+</section>
+{% endif %}
+{% if perms.studio.view_job %}
+<div class="intro"><h2>最近创作</h2><a href="{% url 'admin:studio_job_changelist' %}">所有任务 →</a></div>
+{% if ws.failed %}<p class="note"><a href="{% url 'admin:studio_job_changelist' %}?result=failed">今日 {{ ws.failed }} 张出片失败，查看含失败的任务 ↗</a></p>{% endif %}
+<div class="sheet">
+{% for job,member,result,mode in ws.jobs %}
+<a class="jobline" href="{% url 'admin:studio_job_change' job.pk %}"><code>#{{ job.pk|stringformat:"s"|slice:":8" }}</code><span>{{ member }}</span><b>{{ result }}</b><span>{{ mode }}</span><time>{{ job.created|date:"m-d H:i" }} UTC</time></a>
+{% empty %}<p>暂无创作任务，受邀用户提交后会显示在这里。</p>{% endfor %}
+</div>
+{% else %}{% include 'admin/app_list.html' with app_list=app_list show_changelinks=True %}{% endif %}
+{% endif %}
+{% endblock %}

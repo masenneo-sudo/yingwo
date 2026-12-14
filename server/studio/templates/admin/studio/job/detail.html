@@ -1,0 +1,22 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<div class="intro"><a href="{{ back }}">← 返回创作任务</a><button type="button" data-copy="{{ job.pk }}">复制完整编号</button></div>
+<section class="overview">
+<div><small>用户</small><strong>{{ member }}</strong>{{ job.created|date:"Y-m-d H:i" }} UTC</div>
+<div><small>接收方与模型</small><strong>{{ job.parameters.recipient|default:channel }}</strong>{% if job.parameters.recipient %}{{ job.generator }}{% endif %}</div>
+<div><small>出片情况</small><strong>{{ result }}</strong></div>
+</section>
+<h2>分张结果</h2>
+<div class="sheet">
+{% for frame,state in frames %}
+<div class="row"><b>第 {{ forloop.counter }} 张</b><strong>{{ state }}</strong>
+{% if can_view_frames %}<span>{{ frame.feedback|default:"暂无评价" }}</span><a href="{% url 'admin:studio_frame_change' frame.pk %}">调用详情 ↗</a>{% endif %}</div>
+{% endfor %}
+</div>
+{% if entries != None %}
+<h2>额度流水</h2>
+<div class="sheet">
+{% for item in entries %}<div class="row"><time>{{ item.created|date:"Y-m-d H:i:s" }} UTC</time><span>{{ item.reason }}</span><b>{% if item.delta > 0 %}+{% endif %}{{ item.delta }} 张</b></div>{% empty %}暂无关联流水{% endfor %}
+</div>
+{% endif %}
+{% endblock %}

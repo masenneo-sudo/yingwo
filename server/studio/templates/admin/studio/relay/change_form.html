@@ -1,0 +1,7 @@
+{% extends "admin/change_form.html" %}
+{% block form_top %}
+{% if original and original.pipeline_set.exists %}
+<p class="route">当前使用中，仅可重新查询模型。要更换服务或模型，请<a href="{% url 'admin:studio_relay_add' %}">新增配置</a>后再切换。</p>
+{% endif %}
+{% endblock %}
+{% block submit_buttons_bottom %}{% if not is_popup %}<div class="submit-row"><input class="default" type="submit" name="_save" value="保存配置"></div>{% else %}{{ block.super }}{% endif %}{% endblock %}

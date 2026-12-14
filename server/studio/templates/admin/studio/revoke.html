@@ -1,0 +1,8 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<form method="post" class="sheet compact">{% csrf_token %}
+<input type="hidden" name="approval" value="{{ approval }}">
+<p>撤销后，{{ identity }} 需重新登录 App。作品和可用额度会保留。</p>
+<div class="row"><a href="{% url 'admin:authtoken_tokenproxy_changelist' %}">取消</a><button type="submit" class="button primary">确认撤销登录</button></div>
+</form>
+{% endblock %}

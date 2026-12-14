@@ -1,12 +1,14 @@
 {% extends "admin/base_site.html" %}
 {% block content %}
-<h1>签发 App 登录码</h1>
-<p>仅供已确认身份的受邀用户登录。首次使用还需有效邀请码。不会发送邮件。</p>
+<section class="sheet compact">
 {% if code %}
-<p>已为 {{ email }} 签发一次性登录码，10 分钟内有效。请安全保存，关闭后无法再次查看。</p>
-<h2><code>{{ code }}</code></h2>
-<a href="{% url 'admin:studio_invite_changelist' %}">返回邀请码</a>
+<p>已为 {{ email }} 签发一次性登录码。请仅交给本人，关闭后无法再次查看。</p>
+<div class="row"><strong class="pin">{{ code }}</strong><button data-copy="{{ code }}">复制登录码</button></div>
+<p>10 分钟内有效。重新签发后旧码立即失效。</p>
+<a href="{% url 'admin:studio_invite_changelist' %}">← 返回邀请管理</a>
 {% else %}
-<form method="post">{% csrf_token %}{{ form.as_p }}<input type="submit" value="生成一次性登录码"></form>
+<p>仅限已核验身份的受邀用户。首次激活还需要有效邀请码。登录码 10 分钟内有效，重发后旧码失效，不会自动发送邮件。</p>
+<form method="post">{% csrf_token %}{{ form.as_p }}<input class="default" type="submit" value="签发一次性登录码"></form>
 {% endif %}
+</section>
 {% endblock %}

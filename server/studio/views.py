@@ -180,6 +180,17 @@ def me(request):
     return Response(
         {
             "credits": wallet.credits,
+            "movements": [
+                {
+                    "id": e.pk,
+                    "delta": e.delta,
+                    "created": e.created.isoformat(),
+                    "reason": "管理员补发"
+                    if e.reason.startswith("管理员补发")
+                    else e.reason,
+                }
+                for e in Entry.objects.filter(owner=user).order_by("-pk")[:15]
+            ],
             "email": user.email,
             "mode": pipeline.mode if pipeline else settings.AI_MODE,
             "relay": {

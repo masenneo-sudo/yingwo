@@ -1,0 +1,10 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<form method="post" class="sheet compact">{% csrf_token %}
+<h2>{{ wallets|length }} 人 × 10 张，共 {{ total }} 张</h2>
+<input type="hidden" name="action" value="grant"><input type="hidden" name="ticket" value="{{ ticket }}">
+{% for id,email in wallets %}<input type="hidden" name="_selected_action" value="{{ id }}"><p>{{ email }}</p>{% endfor %}
+<p><label for="reason">发放原因</label> <input name="reason" id="reason" value="内测补发" maxlength="24" required></p>
+<div class="row"><a href="{% url 'admin:studio_wallet_changelist' %}">取消</a><button type="submit" class="button primary">确认补发 {{ total }} 张</button></div>
+</form>
+{% endblock %}
