@@ -7,7 +7,12 @@ struct RelayInfo: Decodable {
   let maxImages: Int
 }
 
+struct Movement: Decodable, Identifiable {
+  let id, delta: Int
+  let reason, created: String
+}
 struct Account: Decodable {
+  var movements: [Movement]?
   var relay: RelayInfo?
   var credits: Int
   var email: String
@@ -99,6 +104,39 @@ final class Studio {
   var ready = false
   var preview = false
   var profileSheet = false
+  var profileRole = "face"
+  var showCredits = false
+  var newShoot: String?
+  var suggestions = [String: String]()
+  var touched = Set<String>()
+  var reused = false
+  func openProfile(_ role: String = "face") {
+    profileRole = role
+    profileSheet = true
+  }
+  var usedRoles: [String] {
+    demo
+      ? []
+      : Array(["face", "body", "left", "right", "side"].filter(roles.contains).prefix(maxImages))
+  }
+  var missingRole: String? {
+    if demo { return nil }
+    if !roles.contains("face") { return "face" }
+    return full && !roles.contains("body") ? "body" : nil
+  }
+  var balance: String {
+    let n = account?.credits ?? 0
+    return n < 2 ? "剩余 \(n) 张" : "可生成 \(n/2) 组" + (n % 2 == 1 ? " + 1 张" : "")
+  }
+  func reuse(_ shoot: Shoot) {
+    compose(reference: nil, sample: false)
+    guard !canResume else { return }
+    reused = true
+    style = shoot.style
+    selected = Set(style.keys)
+    full = shoot.crop == "full"
+    edit = shoot.edit
+  }
   var reference: UIImage?
   var photos = [String: UIImage]()
   var remember = false
@@ -228,7 +266,11 @@ final class Studio {
   func reset() {
     try? SecureSession.write(nil, service: base)
     token = nil
+    newShoot = nil
     account = nil
+    suggestions = [:]
+    profileSheet = false
+    showCredits = false
     photos = [:]
     shoots = []
     reference = nil
@@ -242,6 +284,14 @@ final class Studio {
     tab = 0
   }
   func compose(reference: UIImage?, sample: Bool) {
+    if canResume {
+      tab = 0
+      creating = true
+      return
+    }
+    touched = []
+    reused = false
+    suggestions = [:]
     self.reference = reference
     self.sample = sample
     style =
@@ -260,33 +310,46 @@ final class Studio {
   func analyze(approved: String) async throws {
     guard approved == consent else { throw ServiceError("服务商已变更，请重新确认") }
     guard let reference else { return }
+    let parsed: [String: String]
     if demo {
-      style = [
+      parsed = [
         "outfit": "焦糖色风衣、米白高领毛衣", "pose": "侧身回眸，自然微笑", "scene": "街角墨绿书店", "lighting": "日落侧光，暖调胶片",
         "framing": "平视半身，竖幅居中",
       ]
     } else {
-      style = try await json("analyses", "POST", ["consent": approved], photo: reference)
+      parsed = try await json("analyses", "POST", ["consent": approved], photo: reference)
     }
-    selected = Set(style.keys)
+    guard approved == consent, self.reference === reference else {
+      throw ServiceError("照片或服务商已变更，请重新提取")
+    }
+    suggestions = [:]
+    for (k, v) in parsed where !v.isEmpty {
+      if touched.contains(k) || !(style[k] ?? "").isEmpty {
+        if v != style[k] { suggestions[k] = v }
+      } else {
+        style[k] = v
+        selected.insert(k)
+      }
+    }
   }
   var roles: Set<String> {
     Set(account?.profiles.map(\.role) ?? []).union(photos.keys)
   }
   func submit(approved: String) async throws {
-    guard approved == consent, pendingRequest == nil || pendingRequest?["consent"] as? String == approved else {
+    guard approved == consent,
+      pendingRequest == nil || pendingRequest?["consent"] as? String == approved
+    else {
       pendingRequest = nil
       throw ServiceError("服务商已变更，请重新确认")
     }
     guard demo || roles.contains("face") else { throw ServiceError("请先在「我的形象」补充正脸照") }
-    guard demo && roles.isEmpty || !full || roles.contains("body") else {
+    guard demo || !full || roles.contains("body") else {
       throw ServiceError("请补充正面全身照，或切换为半身写真")
     }
     if pendingRequest == nil {
       var ids = Dictionary(uniqueKeysWithValues: (account?.profiles ?? []).map { ($0.role, $0.id) })
       if !demo {
-        let priorities = ["face", "body", "left", "right", "side"]
-        let selectedRoles = Set(priorities.filter { roles.contains($0) }.prefix(maxImages))
+        let selectedRoles = Set(usedRoles)
         ids = ids.filter { selectedRoles.contains($0.key) }
         for (role, image) in photos where selectedRoles.contains(role) {
           let uploaded: Portrait = try await json(
@@ -296,12 +359,14 @@ final class Studio {
         }
       }
       pendingRequest = [
-        "key": UUID().uuidString, "profiles": approved == "v1-demo" ? [] : Array(ids.values).sorted(),
+        "key": UUID().uuidString,
+        "profiles": approved == "v1-demo" ? [] : Array(ids.values).sorted(),
         "style": activeStyle, "crop": full ? "full" : "half", "edit": edit, "consent": approved,
       ]
     }
     do {
-      let _: Shoot = try await json("generations", "POST", pendingRequest)
+      let result: Shoot = try await json("generations", "POST", pendingRequest)
+      newShoot = result.id
     } catch let error as ServiceError {
       pendingRequest = nil
       throw error
@@ -310,6 +375,7 @@ final class Studio {
     }
     pendingRequest = nil
     photos = [:]
+    remember = false
     reference = nil
     creating = false
     tab = 1

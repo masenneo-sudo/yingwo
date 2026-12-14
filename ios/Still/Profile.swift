@@ -78,159 +78,216 @@ struct Camera: UIViewControllerRepresentable {
   }
 }
 
+private let angles = [
+  ("face", "正脸照", "face.smiling"), ("body", "正面全身", "figure.stand"),
+  ("left", "左侧脸", "person.crop.circle"), ("right", "右侧脸", "person.crop.circle"),
+  ("side", "侧面全身", "figure.walk"),
+]
+func roleName(_ role: String) -> String { angles.first { $0.0 == role }?.1 ?? role }
+
 struct ProfileEditor: View {
-  @Environment(Studio.self) private var studio
-  @Environment(\.dismiss) private var dismiss
-  @State private var role = "face"
+  @Environment(Studio.self) var studio
+  @Environment(\.dismiss) var dismiss
+  @Environment(\.accessibilityReduceMotion) var reduceMotion
   @State private var picker: PhotosPickerItem?
   @State private var camera = false
-  @State private var message: String?
   @State private var checking = false
-  private let poses = [
-    ("face", "正面人脸", "face.smiling"), ("body", "正面全身", "figure.stand"),
-    ("left", "左侧脸", "person.crop.circle"), ("right", "右侧脸", "person.crop.circle"),
-    ("side", "侧面全身", "figure.walk"),
-  ]
+  @State private var expanded = false
+  @State private var notices: [String: String] = [:]
+  var role: String { studio.profileRole }
   var body: some View {
     @Bindable var model = studio
     NavigationStack {
       ScrollView {
-        VStack(alignment: .leading, spacing: 20) {
-          Text("请在自然光下拍摄本人，避免滤镜和遮挡。先拍正脸，拍全身写真时再补充全身照。").foregroundStyle(muted).font(.subheadline)
-          LazyVGrid(
-            columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())],
-            spacing: 16
-          ) {
-            ForEach(poses, id: \.0) { key, label, symbol in
-              Button {
-                role = key
-              } label: {
-                VStack {
-                  ZStack {
-                    RoundedRectangle(cornerRadius: 16).fill(.white).frame(height: 122)
-                    if let image = studio.photos[key] {
-                      Image(uiImage: image).resizable().scaledToFit().frame(height: 118).clipShape(
-                        RoundedRectangle(cornerRadius: 14))
-                    } else {
-                      Image(
-                        systemName: studio.roles.contains(key) ? "checkmark.circle.fill" : symbol
-                      ).font(.title)
-                    }
-                  }.overlay(
-                    RoundedRectangle(cornerRadius: 16).stroke(
-                      role == key ? ink : .clear, lineWidth: 2))
-                  Text(label).font(.caption)
-                }
-              }
-            }
-          }
+        VStack(alignment: .leading, spacing: 18) {
+          Text(studio.demo ? "演示模式仅在本机预览照片，不会上传。" : "自然光下拍摄本人，避免滤镜和遮挡。拍半身只需正脸，拍全身再补一张全身照。")
+            .font(.subheadline).foregroundStyle(muted)
+          HStack(spacing: 12) { ForEach(angles.prefix(2), id: \.0) { slot($0) } }
+          DisclosureGroup("补充角度 · 可选", isExpanded: $expanded) {
+            HStack(alignment: .top, spacing: 10) { ForEach(angles.suffix(3), id: \.0) { slot($0) } }
+              .padding(.top, 12)
+          }.font(.subheadline)
+          Divider()
           Text(
             role == "body" || role == "side"
-              ? "手机保持平视，自然站立，头脚完整入镜。" : role == "face" ? "平视镜头，保持自然表情。" : "向对应方向转头约 45°，保持眼睛可见。"
-          ).font(.subheadline)
-          if let message { Text(message).foregroundStyle(.brown).font(.footnote) }
+              ? "手机保持平视，自然站立，头脚完整入镜。"
+              : role == "face" ? "平视镜头，保持自然表情。" : "向\(role=="left" ? "左":"右")转头约 45°，保持眼睛可见。"
+          )
+          .font(.callout)
           if checking { ProgressView("检查照片…") }
-          PhotosPicker(selection: $picker, matching: .images) { Primary("从相册添加", "photo") }
-            .onChange(of: picker) { _, value in
-              guard let value else { return }
+          if let message = notices[role] { Text(message).font(.footnote).foregroundStyle(.brown) }
+          HStack {
+            PhotosPicker(selection: $picker, matching: .images) {
+              [isNew = studio.photos[role] == nil] in
+              Primary(isNew ? "从相册添加" : "更换照片", "photo")
+            }.onChange(of: picker) { _, item in
+              guard let item else { return }
               checking = true
               Task {
-                do { try await accept(loadPhoto(value)) } catch {
-                  message = error.localizedDescription
+                defer {
+                  picker = nil
+                  checking = false
                 }
-                picker = nil
-                checking = false
+                do { try await accept(loadPhoto(item)) } catch {
+                  notices[role] = error.localizedDescription
+                }
               }
             }
-          Button("拍摄照片", systemImage: "camera") {
-            Task {
-              guard UIImagePickerController.isSourceTypeAvailable(.camera),
-                await AVCaptureDevice.requestAccess(for: .video)
-              else {
-                message = "相机不可用，请检查权限或使用相册。"
-                return
+            Button("拍摄", systemImage: "camera") {
+              Task {
+                guard UIImagePickerController.isSourceTypeAvailable(.camera),
+                  await AVCaptureDevice.requestAccess(for: .video)
+                else {
+                  notices[role] = "相机不可用，请检查权限或使用相册。"
+                  return
+                }
+                camera = true
               }
-              camera = true
-            }
-          }.frame(maxWidth: .infinity)
-          if studio.photos[role] != nil {
-            Button("移除当前新照片", role: .destructive) { studio.photos[role] = nil }
+            }.frame(minWidth: 90, minHeight: 50)
           }
-          if studio.demo {
-            Text("演示模式只在本机预览本人照，完成体验或退出后清除。").font(.footnote).foregroundStyle(muted)
-          } else {
-            Toggle("生成时保存新照片到私人档案", isOn: $model.remember)
-            Text("未开启时新照片只用于本次生成。已保存的档案可在「我的」中删除。").font(.footnote)
+          if studio.photos[role] != nil {
+            Button("移除当前新照片", role: .destructive) {
+              studio.photos[role] = nil
+              notices[role] = nil
+            }
+          }
+          if !studio.demo {
+            if studio.roles.count > studio.maxImages {
+              Text(
+                "当前模型最多使用 \(studio.maxImages) 张，本次不使用"
+                  + studio.roles.subtracting(studio.usedRoles).map(roleName).joined(separator: "、")
+                  + "。未选中的新照片不会上传。"
+              ).font(.footnote).foregroundStyle(.brown)
+            }
+            Toggle("提交时将新照片存入私人档案", isOn: $model.remember)
+            Text("现在只在本机选图。提交生成时才上传。未开启存档时，新照片仅本次使用。").font(.footnote).foregroundStyle(muted)
           }
         }.padding(20).disabled(checking)
       }.background(paper).navigationTitle("我的形象")
         .toolbar { Button("完成") { dismiss() }.disabled(checking) }
+        .interactiveDismissDisabled(checking)
         .fullScreenCover(isPresented: $camera) {
           Camera { image in
             camera = false
             if let image {
               checking = true
               Task {
-                do { try await accept(image) } catch { message = error.localizedDescription }
-                checking = false
+                defer { checking = false }
+                do { try await accept(image) } catch { notices[role] = error.localizedDescription }
               }
             }
           }.ignoresSafeArea()
         }
     }
   }
+  func slot(_ item: (String, String, String)) -> some View {
+    let (key, title, symbol) = item
+    let active = key == role
+    let status =
+      studio.roles.contains(key)
+      ? (studio.demo
+        ? "本机预览"
+        : !studio.usedRoles.contains(key)
+          ? "未选用" : studio.photos[key] == nil ? "已存档" : studio.remember ? "提交时存档" : "仅本次使用")
+      : !studio.demo && (key == "face" || (key == "body" && studio.full)) ? "必需" : "可选"
+    return Button {
+      withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { studio.profileRole = key }
+    } label: {
+      VStack(spacing: 6) {
+        RoundedRectangle(cornerRadius: 16).fill(.white).frame(
+          height: key == "face" || key == "body" ? 148 : 90
+        )
+        .overlay {
+          if let image = studio.photos[key] {
+            Image(uiImage: image).resizable().scaledToFit()
+          } else {
+            Image(systemName: studio.roles.contains(key) ? "checkmark.circle.fill" : symbol).font(
+              .largeTitle.weight(.light))
+          }
+        }.clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(active ? ink : .clear, lineWidth: 2))
+        Text(title).font(.subheadline.weight(.medium))
+        Text(status).font(.caption).foregroundStyle(muted)
+      }.foregroundStyle(active ? ink : muted).frame(maxWidth: .infinity)
+    }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+  }
   func accept(_ image: UIImage) async throws {
-    message = try await check(image, body: role == "body" || role == "side")
+    notices[role] = try await check(image, body: role == "body" || role == "side")
     studio.photos[role] = image
+    if notices[role] == nil { UISelectionFeedbackGenerator().selectionChanged() }
   }
 }
 
 struct Personal: View {
-  @Environment(Studio.self) private var studio
+  @Environment(Studio.self) var studio
   @State private var remove = ""
   var body: some View {
     NavigationStack {
       List {
         Section {
-          Text(studio.preview ? "本地演示" : studio.account?.email ?? "").font(.headline)
-          LabeledContent("可用额度", value: "\(studio.account?.credits ?? 0) 张")
-          Button("我的形象 · \(studio.roles.count) 张", systemImage: "person.crop.circle") {
-            studio.profileSheet = true
-          }
-        }
-        Section("数据与隐私") {
-          Text(
-            studio.demo
-              ? "当前使用固定样片。参考图和本人照仅在设备上预览。创作描述和反馈会保存到服务端。"
-              : "经你确认后，\(studio.recipient) 将处理照片。工作室不保存参考图原图。作品默认保留 30 天。已下载到相册的作品需自行删除。"
-          )
-          .font(.footnote).foregroundStyle(muted)
-          Button("删除形象档案", role: .destructive) { remove = "形象档案" }
-          Button("注销账号", role: .destructive) { remove = "账号" }
-        }
-        Button("退出登录") { studio.reset() }
-      }.scrollContentBackground(.hidden).background(paper).navigationTitle("我的")
-        .alert(
-          "确认删除\(remove)？",
-          isPresented: Binding(get: { !remove.isEmpty }, set: { if !$0 { remove = "" } }),
-          presenting: remove
-        ) { what in
-          Button("确认删除", role: .destructive) {
-            studio.run {
-              if what == "账号" {
-                let _: OK = try await studio.json("me", "DELETE")
-                studio.reset()
-              } else {
-                let _: OK = try await studio.json("profiles", "DELETE")
-                studio.photos = [:]
-                try await studio.refresh()
-              }
+          Button {
+            studio.openProfile()
+          } label: {
+            HStack {
+              Label("我的形象", systemImage: "person.crop.circle")
+              Spacer()
+              Text("\(studio.roles.count) 张")
+              Image(systemName: "chevron.right").font(.caption)
+            }
+          }.disabled(studio.canResume)
+          Button {
+            studio.showCredits = true
+          } label: {
+            HStack {
+              Label("可用额度", systemImage: "photo.stack")
+              Spacer()
+              Text("\(studio.account?.credits ?? 0) 张")
+              Image(systemName: "chevron.right").font(.caption)
             }
           }
-          Button("取消", role: .cancel) {}
-        } message: { what in
-          Text(what == "账号" ? "将删除所有形象、作品和额度。此操作不可撤销。" : "会清空本人照片并取消进行中的任务，已出片的作品保留。")
+        } header: {
+          Text(studio.preview ? "本地演示" : studio.account?.email ?? "").textCase(nil)
         }
+        Section {
+          NavigationLink("照片与隐私") {
+            List {
+              Text(
+                studio.demo
+                  ? "仅展示固定样片。参考图与本人照留在本机，创作描述和反馈保存在工作室。"
+                  : "经你确认后，\(studio.recipient) 会处理照片。工作室不保存参考图原图。\(studio.disclosure)")
+              Text("作品默认保留 30 天。保存到系统相册的照片请在相册内删除。")
+              Button("删除形象档案", role: .destructive) { remove = "形象档案" }
+            }.scrollContentBackground(.hidden).background(paper).navigationTitle("照片与隐私")
+          }
+          NavigationLink("账号设置") {
+            List {
+              Text(studio.account?.email ?? "")
+              Button("退出登录") { studio.reset() }
+              Button("注销账号", role: .destructive) { remove = "账号" }
+            }.scrollContentBackground(.hidden).background(paper).navigationTitle("账号设置")
+          }
+        }
+      }.scrollContentBackground(.hidden).background(paper).navigationTitle("我的")
+    }.alert(
+      "确认删除\(remove)？",
+      isPresented: Binding(get: { !remove.isEmpty }, set: { if !$0 { remove = "" } }),
+      presenting: remove
+    ) { what in
+      Button("确认删除", role: .destructive) {
+        studio.run {
+          if what == "账号" {
+            let _: OK = try await studio.json("me", "DELETE")
+            studio.reset()
+          } else {
+            let _: OK = try await studio.json("profiles", "DELETE")
+            studio.photos = [:]
+            try await studio.refresh()
+          }
+        }
+      }
+      Button("取消", role: .cancel) {}
+    } message: { what in
+      Text(what == "账号" ? "将删除所有形象、作品和额度。此操作不可撤销。" : "会清空本人照片并取消进行中的任务，已出片的作品保留。")
     }
   }
 }

@@ -2,13 +2,13 @@
 
 iPhone 原生客户端、Django 管理后台、PostgreSQL 和独立生图进程。项目与工程名为暂定名。已部署[线上邀请内测版](https://pic.groux.space/)，当前使用固定样片。详见[登录和部署说明](docs/线上部署.md)。
 
-[创作首页](docs/screenshots/home.png) · [参考图编辑](docs/screenshots/editor.png) · [作品详情](docs/screenshots/work.png)
+[创作首页](docs/screenshots/home.png) · [参考图编辑](docs/screenshots/editor.png) · [作品详情](docs/screenshots/work.png) · [工作室概览（测试数据）](docs/screenshots/workspace.png)
 
 ## 本机运行
 
 1. 在 Mac 启动 Docker Desktop 和 Xcode。进入本项目目录执行 `./scripts/start.sh`。首次启动会生成私有的 `.env`，构建容器，建表并创建本地管理账号。开发服务只绑定本机 8765 端口。
 2. 打开 [Still.xcodeproj](ios/Still.xcodeproj)，选择 **Still** 和 iPhone 模拟器，按 ⌘R。项目已经生成，无需安装 XcodeGen。最低系统版本为 iOS 17。修改 [project.yml](ios/project.yml) 后才需要重新生成。
-3. 点首页「书店的午后」→「体验出片」→「确认体验」，等待作品出现，打开详情可保存、反馈、删除。也可以从相册选图或手动描述。「我的」里可体验本人照片导入和端侧检查。模拟器没有实体相机，拍照需要真机。
+3. 点首页「书店的午后」→「体验固定样片」→「确认体验」，等待作品出现，打开详情可保存、反馈、删除。也可以从相册选图或手动描述。「我的」里可体验本人照片导入和端侧检查。模拟器没有实体相机，拍照需要真机。
 4. 打开 [本机管理后台](http://127.0.0.1:8765/admin/)。首次生成的管理员和邀请码保存在 `data/access.txt`，不要提交或外发。后台可补发额度、切换生成模型、改提示词和每日出片数量上限、停用模型并查看任务和反馈。
 5. 使用 `docker compose stop` 停止服务，`docker compose start` 恢复。不要添加删除数据卷的选项。服务端源码以目录挂载，修改后执行 `docker compose restart api worker`。
 
@@ -34,7 +34,7 @@ docker compose exec -T api python scripts/smoke.py
 
 **Google Gemini**　从后台配置密钥并选择 Nano Banana 3 等模型。保存密钥和启用真实出片是两个独立操作，详见[配置与验证步骤](docs/Gemini.md)。
 
-**OpenAI**　按以下步骤配置服务器基础模式。Google 开关开启时，解析和生图均使用 Google。
+**OpenAI**　按以下步骤配置服务器基础模式。选用 Google 官方时，解析和生图均使用 Google。
 
 仅限已确认服务地区、用户授权、接收方和留存条件的测试。使用前核对账号对候选模型的访问权限、价格和预算。接口由 [provider.py](server/studio/provider.py) 实现，开发版尚未验证付费请求的实际出片效果。
 
